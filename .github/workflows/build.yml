@@ -1,12 +1,5 @@
 name: Build and Release
-
-on:
-  push:
-    branches:
-      - main
-
 jobs:
-  # First job: run semantic-release to decide if a new release is needed.
   release:
     name: Semantic Release
     runs-on: ubuntu-latest
@@ -14,28 +7,22 @@ jobs:
       new_release_published: ${{ steps.semantic.outputs.new_release_published }}
       new_release_version: ${{ steps.semantic.outputs.new_release_version }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: yarn
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-
-      # This step runs semantic-release.
-      - name: Run semantic-release
-        id: semantic
-        uses: cycjimmy/semantic-release-action@v4
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # Second job: build the app for each OS.
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: yarn
+    - name: Install dependencies
+      run: yarn install --frozen-lockfile
+    - name: Run semantic-release
+      id: semantic
+      uses: cycjimmy/semantic-release-action@v4
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   build:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -43,54 +30,47 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ windows-latest, macos-latest ]
+        os:
+        - windows-latest
+        - macos-latest
     steps:
-      - name: Checkout code (with updated version)
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+    - name: Checkout code (with updated version)
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Pull latest changes
+      run: git pull
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: yarn
+    - name: Install dependencies
+      run: yarn install --frozen-lockfile
+    - name: Build icons
+      run: yarn build:icons
+    - name: Build app
+      run: yarn make
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ matrix.os }}-artifacts
+        path: 'out/make/**/*.zip
 
-      # Ensure we have the latest commit with the version bump.
-      - name: Pull latest changes
-        run: git pull
+          out/make/**/*.dmg
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: yarn
+          out/make/**/*.exe
 
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-
-      - name: Build icons
-        run: yarn build:icons
-
-      - name: Build app
-        run: yarn make
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Upload built artifacts regardless of release decision.
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.os }}-artifacts
-          # Adjust the glob patterns to match your electron-forge output.
-          path: |
-            out/make/**/*.zip
-            out/make/**/*.dmg
-            out/make/**/*.exe
-
-      # If a new release was published, upload the artifacts to the GitHub release.
-      - name: Upload artifacts to GitHub Release
-        if: needs.release.outputs.new_release_published == 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "Release version: v${{ needs.release.outputs.new_release_version }}"
-          # Using a while-read loop to safely handle file names with spaces.
-          find out/make -type f \( -iname '*.zip' -o -iname '*.dmg' -o -iname '*.exe' \) | while IFS= read -r file; do
-            echo "Uploading \"$file\" to release v${{ needs.release.outputs.new_release_version }}"
-            gh release upload "v${{ needs.release.outputs.new_release_version }}" "$file" --clobber
-          done
+          '
+    - name: Upload artifacts to GitHub Release
+      if: needs.release.outputs.new_release_published == 'true'
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: "echo \"Release version: v${{ needs.release.outputs.new_release_version }}\"\n# Using a while-read loop to safely handle file names with spaces.\nfind out/make -type f \\( -iname '*.zip' -o -iname '*.dmg' -o -iname '*.exe' \\) | while IFS= read -r file; do\n  echo \"Uploading \\\"$file\\\" to release v${{ needs.release.outputs.new_release_version }}\"\n  gh release upload \"v${{ needs.release.outputs.new_release_version }}\" \"$file\" --clobber\ndone\n"
+'on':
+  push:
+    branches:
+    - main
+  workflow_dispatch: null
